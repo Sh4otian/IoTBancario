@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block titulo %}Bóvedas{% endblock %}
+{% block contenido %}
+<h2>Bóvedas y accesos</h2>
+
+<div class="card">
+  <form method="post">
+    <input name="nombre" placeholder="Nombre de la bóveda" required>
+    <input name="nivel_seguridad" type="number" min="1" max="5" value="1">
+    <button>Crear bóveda</button>
+  </form>
+</div>
+
+{% for b in bovedas %}
+<div class="card">
+  <h3>{{ b.nombre }} <small>(nivel {{ b.nivel_seguridad }})</small></h3>
+
+  <table>
+    <tr><th>Trabajador</th><th>Puesto</th><th></th></tr>
+    {% for t in b.trabajadores %}
+    <tr>
+      <td>{{ t.nombre }}</td><td>{{ t.puesto }}</td>
+      <td>
+        <form class="inline" method="post"
+              action="{{ url_for('web.revocar', boveda_id=b.id, trabajador_id=t.id) }}">
+          <button>Revocar</button>
+        </form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td colspan="3">Sin trabajadores con acceso.</td></tr>
+    {% endfor %}
+  </table>
+
+  <form method="post" action="{{ url_for('web.otorgar', boveda_id=b.id) }}">
+    <select name="trabajador_id">
+      {% for t in trabajadores %}<option value="{{ t.id }}">{{ t.nombre }}</option>{% endfor %}
+    </select>
+    <button>Otorgar acceso</button>
+  </form>
+</div>
+{% endfor %}
+{% endblock %}

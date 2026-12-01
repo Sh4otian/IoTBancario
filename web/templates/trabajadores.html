@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block titulo %}Trabajadores{% endblock %}
+{% block contenido %}
+<h2>Trabajadores</h2>
+
+<div class="card">
+  <form method="post">
+    <input name="nombre" placeholder="Nombre" required>
+    <input name="puesto" placeholder="Puesto" required>
+    <input name="email" type="email" placeholder="Correo" required>
+    <button>Registrar</button>
+  </form>
+</div>
+
+<table>
+  <tr><th>ID</th><th>Nombre</th><th>Puesto</th><th>Correo</th><th>Activo</th></tr>
+  {% for t in trabajadores %}
+  <tr>
+    <td>{{ t.id }}</td><td>{{ t.nombre }}</td><td>{{ t.puesto }}</td>
+    <td>{{ t.email }}</td><td>{{ "Sí" if t.activo else "No" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

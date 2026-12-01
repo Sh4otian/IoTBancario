@@ -1,0 +1,15 @@
+.env
+mosquitto/config/passwd
+.git
+.gitignore
+.vscode
+.idea
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.db
+mosquitto/data/
+Dockerfile
+.dockerignore
+docker-compose.yml

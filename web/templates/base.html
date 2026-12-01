@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Banco · {% block titulo %}{% endblock %}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #222; }
+    nav { background: #0b3d66; padding: 12px 24px; }
+    nav a { color: #fff; margin-right: 18px; text-decoration: none; font-weight: 600; }
+    main { padding: 24px; max-width: 1000px; margin: auto; }
+    table { width: 100%; border-collapse: collapse; background: #fff; margin-bottom: 24px; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid #ddd; text-align: left; }
+    form.inline { display: inline; }
+    .card { background: #fff; padding: 16px; margin-bottom: 20px; border-radius: 6px; }
+    input, select { padding: 6px; margin: 4px 0; }
+    button { padding: 6px 12px; cursor: pointer; }
+    .ok { background: #d4edda; padding: 10px; border-radius: 4px; margin-bottom: 12px; }
+    .error { background: #f8d7da; padding: 10px; border-radius: 4px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <a href="{{ url_for('web.movimientos') }}">Movimientos</a>
+    <a href="{{ url_for('web.bovedas') }}">Bóvedas</a>
+    <a href="{{ url_for('web.trabajadores') }}">Trabajadores</a>
+  </nav>
+  <main>
+    {% for categoria, mensaje in get_flashed_messages(with_categories=true) %}
+      <div class="{{ categoria }}">{{ mensaje }}</div>
+    {% endfor %}
+    {% block contenido %}{% endblock %}
+  </main>
+</body>
+</html>

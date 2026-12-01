@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block titulo %}Movimientos{% endblock %}
+{% block contenido %}
+<h2>Movimientos</h2>
+
+<div class="card">
+  <form method="post">
+    <input name="cuenta" placeholder="Cuenta" required>
+    <select name="tipo">
+      {% for tipo in tipos %}<option value="{{ tipo }}">{{ tipo }}</option>{% endfor %}
+    </select>
+    <input name="monto" type="number" step="0.01" min="0.01" placeholder="Monto" required>
+    <select name="trabajador_id" required>
+      {% for t in trabajadores %}<option value="{{ t.id }}">{{ t.nombre }}</option>{% endfor %}
+    </select>
+    <select name="boveda_id">
+      <option value="">Sin bóveda</option>
+      {% for b in bovedas %}<option value="{{ b.id }}">{{ b.nombre }}</option>{% endfor %}
+    </select>
+    <button>Registrar</button>
+  </form>
+</div>
+
+<table>
+  <tr><th>ID</th><th>Fecha</th><th>Cuenta</th><th>Tipo</th><th>Monto</th><th>Trabajador</th><th>Bóveda</th></tr>
+  {% for m in movimientos %}
+  <tr>
+    <td>{{ m.id }}</td><td>{{ m.creado_en }}</td><td>{{ m.cuenta }}</td>
+    <td>{{ m.tipo }}</td><td>{{ "%.2f"|format(m.monto) }}</td>
+    <td>{{ m.trabajador_id }}</td><td>{{ m.boveda_id or "—" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}
