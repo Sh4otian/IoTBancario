@@ -210,3 +210,133 @@ Permite visualizar los eventos publicados por las puertas en MQTT.
 7. Asignar credenciales al administrador.
 8. Asignar el nivel de acceso correspondiente.
 9. Verificar el funcionamiento de las puertas mediante MQTT.
+
+
+
+# Configuración de certificados y despliegue del sistema
+
+## 1. Generación de certificados TLS
+
+Para habilitar la comunicación segura mediante MQTT, es necesario generar los certificados correspondientes.
+
+Ejecutar el siguiente comando, reemplazando la dirección IP por la dirección del servidor:
+
+```bash
+bash scripts/crear_certificados.sh 10.100.79.13
+```
+
+Este script genera los certificados necesarios para establecer conexiones seguras entre los dispositivos y el servidor MQTT.
+
+**Importante:** Utilizar la dirección IP correcta del servidor donde se ejecuta Mosquitto.
+
+---
+
+## 2. Configuración de variables de entorno
+
+Cargar las variables definidas en el archivo `.env`:
+
+```bash
+set -a
+source .env
+set +a
+```
+
+Este procedimiento permite exportar las variables de entorno necesarias para ejecutar los siguientes scripts.
+
+---
+
+## 3. Creación de usuarios MQTT
+
+Ejecutar el script encargado de generar los usuarios y credenciales MQTT:
+
+```bash
+bash scripts/crear_usuarios_mqtt.sh
+```
+
+Este proceso configura los usuarios que utilizarán los dispositivos y servicios para autenticarse en el broker Mosquitto.
+
+---
+
+## 4. Construcción e inicio de los servicios Docker
+
+Construir las imágenes e iniciar los servicios definidos en `docker-compose.yml`:
+
+```bash
+docker compose up -d --build
+```
+
+Reiniciar el servicio Mosquitto para aplicar la configuración:
+
+```bash
+docker compose restart mosquitto
+```
+
+Recrear los contenedores de API y Worker:
+
+```bash
+docker compose up -d --force-recreate api worker
+```
+
+---
+
+## 5. Creación de usuario web
+
+Para registrar un usuario dentro del sistema, ejecutar:
+
+```bash
+docker compose exec api python -m scripts.crear_usuario_web Shaotian
+```
+
+Reemplazar `Shaotian` por el nombre del usuario que se desea registrar.
+
+---
+
+## 6. Generación del archivo de certificado para dispositivos
+
+Para integrar el certificado de la autoridad certificadora (CA) dentro del firmware del dispositivo, ejecutar:
+
+```bash
+printf 'const char CA_CERT[] = R"EOF(\n%s\n)EOF";\n' \
+"$(cat certs/ca.crt)" > ca_cert.h
+```
+
+Este comando realiza las siguientes operaciones:
+
+1. Lee el certificado `ca.crt` generado anteriormente.
+2. Convierte su contenido en una cadena de texto compatible con C++.
+3. Genera el archivo `ca_cert.h`.
+4. Define el certificado como una constante llamada `CA_CERT`.
+
+El archivo generado puede incluirse en el código fuente del firmware para que el dispositivo pueda validar el certificado del servidor MQTT.
+
+Ejemplo de inclusión en C++:
+
+```cpp
+#include "ca_cert.h"
+```
+
+---
+
+## 7. Orden de ejecución
+
+Para realizar la configuración completa del entorno, seguir este orden:
+
+1. Generar los certificados TLS.
+2. Cargar las variables de entorno del archivo `.env`.
+3. Crear los usuarios MQTT.
+4. Construir e iniciar los servicios Docker.
+5. Reiniciar Mosquitto.
+6. Recrear los contenedores API y Worker.
+7. Crear los usuarios web.
+8. Generar el archivo `ca_cert.h` para los dispositivos.
+
+---
+
+## 8. Consideraciones importantes
+
+- Verificar que la IP utilizada para generar los certificados corresponda al servidor MQTT.
+- Mantener protegida la clave privada de la autoridad certificadora (CA).
+- No subir claves privadas ni credenciales al repositorio.
+- El archivo `ca_cert.h` contiene el certificado público de la CA, no debe confundirse con una clave privada.
+- Si se modifica o renueva la CA, actualizar el certificado integrado en los dispositivos.
+- Verificar que los servicios Docker estén funcionando correctamente antes de conectar los dispositivos.
