@@ -11,10 +11,10 @@ import time
 
 import paho.mqtt.client as mqtt
 
-from core.acceso import (asignar_huella_enrolada, conciliar_huellas, es_admin, guardar_reporte_sensor,
-                         paso_pin_enrolamiento, paso_tarjeta_enrolamiento, registrar_salida,
-                         registrar_verificacion_simulada, validar_acceso_boveda, validar_acceso_puerta,
-                         validar_admin)
+from core.acceso import (asignar_huella_enrolada, conciliar_huellas, emitir_token_admin, es_admin,
+                         guardar_reporte_sensor, paso_pin_enrolamiento, paso_tarjeta_enrolamiento,
+                         registrar_salida, registrar_verificacion_simulada, token_admin_valido,
+                         validar_acceso_boveda, validar_acceso_puerta, validar_admin)
 
 TOPIC_SOLICITUD = "boveda/puerta/solicitud"   # ESP32 -> servidor
 TOPIC_EVENTO = "boveda/puerta/evento"         # ESP32 -> servidor (salidas)
@@ -75,7 +75,9 @@ def procesar(topic: str, payload: bytes) -> tuple[str, str] | None:
             log.exception("Error al validar administrador en %s", puerta)
             return topic_comando(puerta), "DENEGAR:ERROR_SERVIDOR"
         log.info("Administrador en %s: %s", puerta, "confirmado" if ok else motivo)
-        return topic_comando(puerta), f"ADMIN_OK:{codigo_ok}" if ok else f"DENEGAR:{motivo}"
+        if not ok:
+            return topic_comando(puerta), f"DENEGAR:{motivo}"
+        return topic_comando(puerta), f"ADMIN_OK:{codigo_ok}:{emitir_token_admin(codigo_ok)}"
 
     if topic == TOPIC_SOLICITUD and evento == "SOLICITUD_BOVEDA":
         try:
@@ -99,6 +101,8 @@ def procesar(topic: str, payload: bytes) -> tuple[str, str] | None:
         return topic_comando(puerta), f"ABRIR:{codigo}" if ok else f"DENEGAR:{motivo}"
 
     if topic == TOPIC_SOLICITUD and evento == "SOLICITUD_ENROLAMIENTO":
+        if not token_admin_valido(str(datos.get("admin", "")), str(datos.get("token", ""))):
+            return topic_comando(puerta), "DENEGAR:TOKEN_ADMIN_INVALIDO"
         try:
             respuesta = paso_tarjeta_enrolamiento(str(datos.get("admin", "")), str(datos.get("uid", "")),
                                                   _entero(datos.get("huella_id")), puerta)
@@ -109,6 +113,8 @@ def procesar(topic: str, payload: bytes) -> tuple[str, str] | None:
         return topic_comando(puerta), respuesta
 
     if topic == TOPIC_EVENTO and evento == "PIN_ENROLADO":
+        if not token_admin_valido(str(datos.get("admin", "")), str(datos.get("token", ""))):
+            return topic_comando(puerta), "DENEGAR:TOKEN_ADMIN_INVALIDO"
         try:
             respuesta = paso_pin_enrolamiento(str(datos.get("admin", "")), str(datos.get("pin", "")), puerta)
         except Exception:
@@ -177,6 +183,8 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     cliente = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="banco-worker")
     cliente.username_pw_set(os.environ["MQTT_USER"], os.environ["MQTT_PASSWORD"])
+    if os.environ.get("MQTT_TLS") == "1":   # conexión cifrada al broker (puerto 8883)
+        cliente.tls_set(ca_certs=os.environ.get("MQTT_CA_CERT", "/app/certs/ca.crt"))
     cliente.on_connect = al_conectar
     cliente.on_message = al_mensaje
     cliente.reconnect_delay_set(min_delay=1, max_delay=30)

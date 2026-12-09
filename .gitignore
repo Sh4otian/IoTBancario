@@ -10,3 +10,5 @@ mosquitto/data/
 .idea/
 .DS_Store
 Thumbs.db
+certs/
+certs_ca/

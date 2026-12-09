@@ -1,0 +1,12 @@
+# Servidor (api y worker): publica y lee lo que usa el sistema
+user servidor
+topic readwrite boveda/puerta/solicitud
+topic readwrite boveda/puerta/evento
+topic readwrite puertas/#
+topic readwrite banco/#
+
+# Dispositivos (ESP32 de las puertas): solo sus tópicos
+user banco_BBVA
+topic write boveda/puerta/solicitud
+topic write boveda/puerta/evento
+topic read puertas/+/comando

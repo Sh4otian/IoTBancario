@@ -1,5 +1,7 @@
 """Validación de acceso a las puertas. Es la lógica que usará el worker MQTT (Fase 3)."""
+import hmac
 import json
+import secrets
 import threading
 from datetime import datetime, timedelta, timezone
 
@@ -182,6 +184,33 @@ def validar_acceso_boveda(uid: str, pin: str, huella_id: int,
         _registrar_evento(s, puerta.id, t.id if t else None, "entrada", permitido, motivo)
         s.commit()
         return permitido, motivo, codigo
+
+
+# ---------- Token de sesión de administrador (ADMIN_OK) ----------
+# El servidor emite un token al confirmar al admin; la puerta 6 lo devuelve en cada paso
+# de enrolamiento. Así un mensaje MQTT suelto no basta para registrar trabajadores.
+TOKEN_ADMIN_VIGENCIA = timedelta(seconds=60)   # igual que la sesión en la puerta
+_tokens_admin: dict[str, tuple[str, datetime]] = {}   # codigo -> (token, vence)
+_token_lock = threading.Lock()
+
+
+def emitir_token_admin(codigo: str) -> str:
+    token = secrets.token_hex(8)
+    with _token_lock:
+        _tokens_admin[codigo] = (token, datetime.now(timezone.utc) + TOKEN_ADMIN_VIGENCIA)
+    return token
+
+
+def token_admin_valido(codigo: str, token: str) -> bool:
+    with _token_lock:
+        item = _tokens_admin.get(codigo)
+        if item is None:
+            return False
+        valor, vence = item
+        if datetime.now(timezone.utc) >= vence:
+            del _tokens_admin[codigo]
+            return False
+        return hmac.compare_digest(valor.encode(), (token or "").encode())
 
 
 # ---------- Bloque 2: bóveda, Bodo y enrolamiento ----------

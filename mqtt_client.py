@@ -16,6 +16,8 @@ def _get_client():
             client_id="banco-api",
         )
         cliente.username_pw_set(os.environ["MQTT_USER"], os.environ["MQTT_PASSWORD"])
+        if os.environ.get("MQTT_TLS") == "1":   # conexión cifrada al broker (puerto 8883)
+            cliente.tls_set(ca_certs=os.environ.get("MQTT_CA_CERT", "/app/certs/ca.crt"))
         # Si connect() falla, la excepción sale sin guardar _client,
         # así el siguiente publicar() vuelve a intentar la conexión.
         cliente.connect(os.environ.get("MQTT_HOST", "localhost"),

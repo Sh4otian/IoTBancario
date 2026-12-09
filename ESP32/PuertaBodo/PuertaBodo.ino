@@ -11,15 +11,20 @@
 
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include <WiFiClientSecure.h>
+#include <time.h>
+#include "secrets.h"
+#include "ca_cert.h"
 #include <ESP32Servo.h>
 
 // --- RED Y MQTT ---
-const char* WIFI_SSID     = "";
-const char* WIFI_PASSWORD = "";
-const char* MQTT_SERVER   = "";
+const char* WIFI_SSID     = SECRET_WIFI_SSID;
+const char* WIFI_PASSWORD = SECRET_WIFI_PASSWORD;
+const char* MQTT_SERVER   = SECRET_MQTT_SERVER;
+const int MQTT_PUERTO     = 8883;   // TLS
 const char* MQTT_CLIENT_ID = "ESP32_Bodo_Simulada";
-const char* MQTT_USER     = "MQTT-USER";
-const char* MQTT_PASSWORD = "MQTT-PASSWORD";
+const char* MQTT_USER     = SECRET_MQTT_USER;
+const char* MQTT_PASSWORD = SECRET_MQTT_PASSWORD;
 
 const char* NOMBRE_PUERTA   = "bodo";
 const char* TOPIC_SOLICITUD = "boveda/puerta/solicitud";  // ESP32 -> servidor
@@ -28,7 +33,7 @@ const char* TOPIC_COMANDO   = "puertas/bodo/comando";     // servidor -> ESP32
 
 // Trabajadores de prueba, en el orden de selección (1, 2, 3...).
 // Usar los códigos de 6 dígitos reales de la base de prueba.
-const char* TRABAJADORES[] = {"342151", "239761", "555102"};
+const char* TRABAJADORES[] = {"178389", "102890", "081708"};
 const int NUM_TRABAJADORES = 3;
 
 // --- PINES (ajustar al cableado) ---
@@ -47,9 +52,9 @@ const unsigned long RESULTADO_MS    = 2000;  // LED verde o rojo tras la respues
 const unsigned long PUERTA_ABIERTA_MS = 5000;
 
 const int SERVO_CERRADA = 0;
-const int SERVO_ABIERTA = 90;
+const int SERVO_ABIERTA = 160;
 
-WiFiClient espCliente;
+WiFiClientSecure espCliente;
 PubSubClient client(espCliente);
 Servo puertaServo;
 
@@ -166,15 +171,47 @@ void callbackMQTT(char* topic, byte* payload, unsigned int length) {
   }
 }
 
+// TLS valida la fecha del certificado; el ESP32 arranca en 1970, así que sincroniza con NTP.
+bool horaSincronizada = false;
+void sincronizarHora() {
+  configTime(0, 0, "pool.ntp.org");   // cambiar por un servidor NTP de tu red si no hay internet
+  time_t t = 0;
+  for (int i = 0; i < 60 && t < 1700000000; i++) { delay(500); time(&t); }
+  horaSincronizada = t >= 1700000000;
+  Serial.println(horaSincronizada ? "[HORA] sincronizada" : "[HORA] sin sincronizar");
+}
+
 void mantenerMqtt(unsigned long ahora) {
-  if (WiFi.status() != WL_CONNECTED) return;
-  if (client.connected()) return;
-  if (ahora < proximoIntentoMqtt) return;
-  proximoIntentoMqtt = ahora + 5000;
-  if (client.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASSWORD)) {
-    client.subscribe(TOPIC_COMANDO);
-    Serial.println("[MQTT] Conectado");
-  }
+    if (WiFi.status() != WL_CONNECTED) {
+        Serial.println("[MQTT] WiFi desconectado");
+        return;
+    }
+
+    if (!horaSincronizada) {
+        sincronizarHora();
+
+        if (!horaSincronizada) {
+            Serial.println("[MQTT] No se intenta conectar: NTP fallido");
+            return;
+        }
+    }
+
+    if (client.connected()) return;
+
+    if (ahora < proximoIntentoMqtt) return;
+
+    proximoIntentoMqtt = ahora + 5000;
+
+    Serial.println("[MQTT] Intentando conectar al broker...");
+
+    if (client.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASSWORD)) {
+        Serial.println("[MQTT] Conectado correctamente");
+
+        client.subscribe(TOPIC_COMANDO);
+    } else {
+        Serial.print("[MQTT] Error. Estado PubSubClient: ");
+        Serial.println(client.state());
+    }
 }
 
 // Botón de selección: corto = siguiente trabajador, largo = enviar solicitud
@@ -225,10 +262,32 @@ void setup() {
   puertaServo.attach(SERVO_PIN, 500, 2400);
   puertaServo.write(SERVO_CERRADA);
 
-  client.setServer(MQTT_SERVER, 1883);
+  espCliente.setCACert(CA_CERT);
+  client.setServer(MQTT_SERVER, MQTT_PUERTO);
   client.setCallback(callbackMQTT);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);   // el ESP32 reconecta solo si se cae la red
   Serial.printf("[BODO] Listo. Trabajador seleccionado: %d\n", seleccion + 1);
+  Serial.println("[WIFI] Conectando...");
+
+unsigned long inicio = millis();
+
+while (WiFi.status() != WL_CONNECTED &&
+       millis() - inicio < 15000) {
+    delay(500);
+    Serial.print(".");
+}
+
+Serial.println();
+
+if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("[WIFI] Conectado");
+    Serial.println(WiFi.localIP());
+    Serial.println(WiFi.gatewayIP());
+    Serial.println(WiFi.subnetMask());
+    Serial.println(WiFi.RSSI());
+} else {
+    Serial.println("[WIFI] No se pudo conectar");
+}
 }
 
 void loop() {

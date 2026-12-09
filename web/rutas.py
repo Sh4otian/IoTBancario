@@ -4,7 +4,7 @@ from core import servicios
 from core.acceso import (codigo_trabajador, enrolamientos_pendientes, estados_enrolamiento,
                          iniciar_enrolamiento, listar_eventos_puerta, ocupante_boveda, ultimo_reporte)
 from core.servicios import ErrorDeNegocio
-from core.usuarios_web import verificar_usuario_web
+from core.usuarios_web import intentar_login
 from mqtt_client import publicar
 
 bp = Blueprint("web", __name__, template_folder="templates")
@@ -31,11 +31,15 @@ def exigir_sesion():
 def login():
     if request.method == "POST":
         usuario = request.form.get("usuario", "").strip().lower()
-        if verificar_usuario_web(usuario, request.form.get("password", "")):
+        entro, espera = intentar_login(usuario, request.form.get("password", ""))
+        if entro:
             session.clear()          # evita fijación de sesión
             session["usuario"] = usuario
             return redirect(url_for("web.movimientos"))
-        flash("Usuario o contraseña incorrectos.", "error")
+        if espera:
+            flash(f"Demasiados intentos fallidos. Intenta de nuevo en {espera // 60 + 1} min.", "error")
+        else:
+            flash("Usuario o contraseña incorrectos.", "error")
     return render_template("login.html")
 
 

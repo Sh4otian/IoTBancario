@@ -133,3 +133,13 @@ class ReporteSensor(Base):
     tipo: Mapped[str] = mapped_column(String(12))   # CONTEO | LISTA
     contenido: Mapped[str] = mapped_column(Text)    # JSON
     creado_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=ahora)
+
+
+class RegistroLogin(Base):
+    """Intentos fallidos de login web por usuario (protección contra fuerza bruta)."""
+    __tablename__ = "registros_login"
+
+    usuario: Mapped[str] = mapped_column(String(40), primary_key=True)
+    fallos: Mapped[int] = mapped_column(Integer, default=0)
+    ventana_inicio: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    bloqueado_hasta: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

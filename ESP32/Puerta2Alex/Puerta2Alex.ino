@@ -1,17 +1,22 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include <WiFiClientSecure.h>
+#include <time.h>
+#include "secrets.h"
+#include "ca_cert.h"
 #include <Keypad.h>
 #include <ESP32Servo.h>
 #include <Preferences.h>
 
 // --- CONFIGURACIÓN DE RED Y MQTT ---
-const char* ssid = "";
-const char* password = "";
-const char* mqtt_server = "";
+const char* ssid = SECRET_WIFI_SSID;
+const char* password = SECRET_WIFI_PASSWORD;
+const char* mqtt_server = SECRET_MQTT_SERVER;
+const int MQTT_PUERTO = 8883;   // TLS
 const char* mqtt_client_id = "ESP32_Puerta_Boveda";
 // Usuario y contraseña MQTT (los mismos que MQTT_USER / MQTT_PASSWORD de .env)
-const char* mqtt_user     = "MQTT_USER";
-const char* mqtt_password = "MQTT_PASSWORD";
+const char* mqtt_user     = SECRET_MQTT_USER;
+const char* mqtt_password = SECRET_MQTT_PASSWORD;
 
 const char* NOMBRE_PUERTA  = "puerta2";  // debe coincidir con la tabla puertas
 const char* TOPIC_SOLICITUD = "boveda/puerta/solicitud"; // ESP32 -> Servidor
@@ -46,7 +51,7 @@ struct MensajeMQTT {
 };
 QueueHandle_t colaMensajes;
 
-WiFiClient espClient;
+WiFiClientSecure espClient;
 PubSubClient client(espClient);
 
 // --- FLUJO DE CAPTURA: 1) ID -> 2) PIN -> 3) ESPERA RESPUESTA SERVIDOR ---
@@ -232,7 +237,7 @@ void TareaPuerta(void *parameter) {
       case OCUPADO: {
         bool botonSalida = digitalRead(botonSalidaPin) == LOW;
         long dist = medirDistanciaCM();
-        //Serial.printf("[DEBUG] dist=%ld cm, boton_raw=%d, lecturas=%d\n", dist, digitalRead(botonSalidaPin), lecturasPresencia);
+        Serial.printf("[DEBUG] dist=%ld cm, boton_raw=%d, lecturas=%d\n", dist, digitalRead(botonSalidaPin), lecturasPresencia);
         if (dist > 0 && dist < 8) {
           lecturasPresencia++;
         } else {
@@ -269,9 +274,20 @@ void TareaPuerta(void *parameter) {
   }
 }
 
+// TLS valida la fecha del certificado; el ESP32 arranca en 1970, así que sincroniza con NTP.
+bool horaSincronizada = false;
+void sincronizarHora() {
+  configTime(0, 0, "pool.ntp.org");   // cambiar por un servidor NTP de tu red si no hay internet
+  time_t t = 0;
+  for (int i = 0; i < 60 && t < 1700000000; i++) { delay(500); time(&t); }
+  horaSincronizada = t >= 1700000000;
+  Serial.println(horaSincronizada ? "[HORA] sincronizada" : "[HORA] sin sincronizar");
+}
+
 void TareaRedMQTT(void *parameter) {
   WiFi.begin(ssid, password);
-  client.setServer(mqtt_server, 1883);
+  espClient.setCACert(CA_CERT);
+  client.setServer(mqtt_server, MQTT_PUERTO);
   client.setCallback(callbackMQTT);
 
   MensajeMQTT msgRecibido;
@@ -280,6 +296,10 @@ void TareaRedMQTT(void *parameter) {
     if (WiFi.status() != WL_CONNECTED) {
       vTaskDelay(1000 / portTICK_PERIOD_MS);
       continue;
+    }
+    if (!horaSincronizada) {
+      sincronizarHora();
+      if (!horaSincronizada) continue;
     }
 
     if (!client.connected()) {
@@ -313,6 +333,7 @@ void setup() {
   pinMode(botonSalidaPin, INPUT);   // GPIO 34: sin pull-up interno, usa resistencia externa
 
   // Si el ESP32 se reinició con alguien dentro, la puerta sigue ocupada
+  /*
   memoria.begin("puerta2", false);
   if (memoria.getBool("ocupado", false)) {
     estaOcupado = true;
@@ -320,10 +341,10 @@ void setup() {
     estadoActual = OCUPADO;
     Serial.println("[RECUPERADO] Hay alguien dentro desde antes del reinicio. ID: " + ultimoIdDentro);
   }
-
+*/
   colaMensajes = xQueueCreate(10, sizeof(MensajeMQTT));
 
-  xTaskCreatePinnedToCore(TareaRedMQTT, "TareaRed", 8192, NULL, 1, NULL, 0);
+  xTaskCreatePinnedToCore(TareaRedMQTT, "TareaRed", 16384, NULL, 1, NULL, 0);
   xTaskCreatePinnedToCore(TareaPuerta,  "TareaPuerta", 4096, NULL, 2, NULL, 1);
 
   Serial.println("=== Sistema de Puerta MQTT Iniciado ===");

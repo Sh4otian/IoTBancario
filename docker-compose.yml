@@ -19,17 +19,23 @@ services:
     image: eclipse-mosquitto:2
     volumes:
       - ./mosquitto/config:/mosquitto/config
+      - ./certs:/mosquitto/certs:ro
       - mosquitto_data:/mosquitto/data
     ports:
-      - "1883:1883"   # MQTT (acceso desde la red; requiere usuario y contraseña)
+      - "1883:1883"   # dispositivos ESP32 (sin TLS hasta reflashear). El 8883 solo es interno
+      - "8883:8883"
 
   api:
     build: .
     env_file: .env
+    volumes:
+      - ./certs:/app/certs:ro
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       MQTT_HOST: mosquitto
-      MQTT_PORT: 1883
+      MQTT_PORT: 8883
+      MQTT_TLS: "1"
+      MQTT_CA_CERT: /app/certs/ca.crt
     ports:
       - "5000:5000"
     depends_on:
@@ -42,10 +48,14 @@ services:
     build: .
     command: python mqtt_worker.py
     env_file: .env
+    volumes:
+      - ./certs:/app/certs:ro
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
       MQTT_HOST: mosquitto
-      MQTT_PORT: 1883
+      MQTT_PORT: 8883
+      MQTT_TLS: "1"
+      MQTT_CA_CERT: /app/certs/ca.crt
     depends_on:
       db:
         condition: service_healthy

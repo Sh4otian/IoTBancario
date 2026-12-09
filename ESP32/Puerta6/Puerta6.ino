@@ -8,6 +8,10 @@
 #include <string.h>
 #include <WiFi.h>
 #include <PubSubClient.h>
+#include <WiFiClientSecure.h>
+#include <time.h>
+#include "secrets.h"
+#include "ca_cert.h"
 #include <Wire.h>
 #include <hd44780.h>
 #include <hd44780ioClass/hd44780_I2Cexp.h>
@@ -16,12 +20,13 @@
 #include <Adafruit_Fingerprint.h>
 
 // ---------- Red y MQTT ----------
-const char* ssid           = "";
-const char* password       = "";
-const char* mqtt_server    = "";
+const char* ssid           = SECRET_WIFI_SSID;
+const char* password       = SECRET_WIFI_PASSWORD;
+const char* mqtt_server    = SECRET_MQTT_SERVER;
+const int MQTT_PUERTO      = 8883;   // TLS
 const char* mqtt_client_id = "ESP32_Puerta6";
-const char* mqtt_user      = "MQTT_USER";   // igual que MQTT_USER en .env
-const char* mqtt_password  = "MQTT_PASSWORD";  // igual que MQTT_PASSWORD en .env
+const char* mqtt_user      = SECRET_MQTT_USER;      // igual que MQTT_USER en .env
+const char* mqtt_password  = SECRET_MQTT_PASSWORD;  // igual que MQTT_PASSWORD en .env
 
 const char* NOMBRE_PUERTA   = "puerta6";          // debe coincidir con la tabla puertas
 const char* TOPIC_SOLICITUD = "boveda/puerta/solicitud";
@@ -81,6 +86,7 @@ const unsigned long TIEMPO_SESION_ADMIN = 60000;
 bool sesionAdmin = false;
 unsigned long sesionAdminInicio = 0;
 String adminCodigo = "";
+String adminToken = "";   // token que emite el servidor con ADMIN_OK; va en cada paso de enrolamiento
 // Quién está dentro de la bóveda: el código que llegó en ABRIR:<codigo>.
 // Se usa al registrar la salida. Queda vacío cuando sale.
 String ocupanteCodigo = "";
@@ -88,7 +94,7 @@ unsigned long ultimoBotonSalida = 0;
 unsigned long tiempoEstado = 0;
 byte fallos = 0;
 
-WiFiClient espClient;
+WiFiClientSecure espClient;
 PubSubClient client(espClient);
 
 // ---------- Pantalla ----------
@@ -154,7 +160,14 @@ void alRecibir(char* topic, byte* payload, unsigned int length) {
     if (estado != ESPERANDO_SERVIDOR) return;
     if (cmd.startsWith("ABRIR:")) { respuesta = "ABRIR"; ocupanteCodigo = cmd.substring(6); }
     else if (cmd.startsWith("ABRIR")) respuesta = "ABRIR";
-    else if (cmd.startsWith("ADMIN_OK:")) { respuesta = "ADMIN_OK"; adminCodigo = cmd.substring(9); }
+    else if (cmd.startsWith("ADMIN_OK:")) {   // formato: ADMIN_OK:<codigo>:<token>
+      String resto = cmd.substring(9);
+      int sep = resto.indexOf(':');
+      if (sep <= 0) return;
+      respuesta = "ADMIN_OK";
+      adminCodigo = resto.substring(0, sep);
+      adminToken = resto.substring(sep + 1);
+    }
     else if (cmd.startsWith("DENEGAR:")) respuesta = cmd.substring(8);
     else respuesta = cmd;   // ENROLAR_HUELLA:<id>:<codigo>, ENROLAR_PIN:<codigo>, ENROLAMIENTO_OK
     respuestaRecibida = true;
@@ -175,10 +188,21 @@ void alRecibir(char* topic, byte* payload, unsigned int length) {
   comandoAdminPendiente = true;
 }
 
+// TLS valida la fecha del certificado; el ESP32 arranca en 1970, así que sincroniza con NTP.
+bool horaSincronizada = false;
+void sincronizarHora() {
+  configTime(0, 0, "pool.ntp.org");   // cambiar por un servidor NTP de tu red si no hay internet
+  time_t t = 0;
+  for (int i = 0; i < 60 && t < 1700000000; i++) { delay(500); time(&t); }
+  horaSincronizada = t >= 1700000000;
+  Serial.println(horaSincronizada ? "[HORA] sincronizada" : "[HORA] sin sincronizar");
+}
+
 // Reintenta la conexión cada 3 s sin bloquear el resto del programa
 void asegurarMQTT() {
   //Serial.printf("[DEBUG] wifi=%d ip=%s mqtt_state=%d\n", WiFi.status(), WiFi.localIP().toString().c_str(), client.state());
   if (WiFi.status() != WL_CONNECTED || client.connected()) return;
+  if (!horaSincronizada) { sincronizarHora(); if (!horaSincronizada) return; }
   static unsigned long ultimoIntento = 0;
   if (millis() - ultimoIntento < 3000) return;
   ultimoIntento = millis();
@@ -391,6 +415,7 @@ void enrolarTrabajador() {
   uint16_t idLibre = primerIdLibre();
   if (idLibre == 0) { errorEnrolamiento("SENSOR_LLENO", ""); return; }
   String solicitud = "{\"evento\":\"SOLICITUD_ENROLAMIENTO\",\"admin\":\"" + adminCodigo +
+                     "\",\"token\":\"" + adminToken +
                      "\",\"uid\":\"" + uidNuevo + "\",\"huella_id\":" + String(idLibre) +
                      ",\"puerta\":\"puerta6\"}";
   if (!solicitarYEsperar(solicitud, TOPIC_SOLICITUD)) { errorEnrolamiento("SIN_RESPUESTA", "tarjeta"); return; }
@@ -421,7 +446,8 @@ void enrolarTrabajador() {
   if (pin1 != pin2) { errorEnrolamiento("PIN_DISTINTO", ""); return; }
 
   // 4. El servidor guarda el PIN y cierra el alta. Hoy el PIN viaja sin cifrar: pendiente TLS en el broker.
-  String pinEnvio = "{\"evento\":\"PIN_ENROLADO\",\"admin\":\"" + adminCodigo + "\",\"pin\":\"" + pin1 +
+  String pinEnvio = "{\"evento\":\"PIN_ENROLADO\",\"admin\":\"" + adminCodigo + "\",\"token\":\"" + adminToken +
+                    "\",\"pin\":\"" + pin1 +
                     "\",\"puerta\":\"puerta6\"}";
   if (!solicitarYEsperar(pinEnvio, TOPIC_EVENTO)) { errorEnrolamiento("SIN_RESPUESTA", "pin"); return; }
   if (respuesta != "ENROLAMIENTO_OK") { errorEnrolamiento("PIN", respuesta); return; }
@@ -441,6 +467,7 @@ void cerrarSesionAdmin(const char* motivo) {
   if (!sesionAdmin) return;
   sesionAdmin = false;
   adminCodigo = "";
+  adminToken = "";
   publicarEvento("{\"evento\":\"SESION_FIN\",\"puerta\":\"puerta6\",\"motivo\":\"" + String(motivo) + "\"}");
   if (estado == ESPERA_TARJETA) mostrar("Pasa tu tarjeta");
 }
@@ -515,13 +542,14 @@ void registrarFallo(const String &motivo) {
 void setup() {
   Serial.begin(115200);
   Wire.begin(PIN_SDA, PIN_SCL);
-  /*
+  
   if (lcd.begin(16, 2)) {
     Serial.println("ERROR: LCD I2C no responde");
     while (true) delay(1000);
   }
   mostrar("Iniciando...");
-  */
+  
+
   Serial1.begin(9600, SERIAL_8N1, PIN_RFID_RX, -1);  // solo recibe del Arduino
   pinMode(PIN_BOTON_SALIDA, INPUT_PULLUP);
 
@@ -529,17 +557,17 @@ void setup() {
   Serial2.begin(57600, SERIAL_8N1, PIN_HUELLA_RX, PIN_HUELLA_TX);
   delay(1000);
 
-  /*
   if (!huella.verifyPassword()) {
     Serial.println("ERROR: sensor de huella no responde");
     mostrar("Error: sensor", "de huella");
     while (true) delay(1000);
-  }*/
+  }
 
   moverCerradura(ANGULO_CERRADO);
 
   WiFi.begin(ssid, password);
-  client.setServer(mqtt_server, 1883);
+  espClient.setCACert(CA_CERT);
+  client.setServer(mqtt_server, MQTT_PUERTO);
   client.setBufferSize(1024);   // la lista LISTA puede pasar de 256 bytes
   client.setCallback(alRecibir);
 
