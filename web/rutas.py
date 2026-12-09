@@ -1,10 +1,48 @@
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 
 from core import servicios
+from core.acceso import (codigo_trabajador, enrolamientos_pendientes, estados_enrolamiento,
+                         iniciar_enrolamiento, listar_eventos_puerta, ocupante_boveda, ultimo_reporte)
 from core.servicios import ErrorDeNegocio
+from core.usuarios_web import verificar_usuario_web
 from mqtt_client import publicar
 
 bp = Blueprint("web", __name__, template_folder="templates")
+
+ETIQUETAS_ESTADO = {
+    "pendiente_tarjeta": "Falta tarjeta",
+    "pendiente_huella": "Falta huella",
+    "pendiente_pin": "Falta PIN",
+    "completo": "Completo",
+}
+
+
+@bp.before_request
+def exigir_sesion():
+    """Todas las páginas requieren sesión, excepto el login."""
+    if request.endpoint == "web.login":
+        return None
+    if not session.get("usuario"):
+        return redirect(url_for("web.login"))
+    return None
+
+
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    if request.method == "POST":
+        usuario = request.form.get("usuario", "").strip().lower()
+        if verificar_usuario_web(usuario, request.form.get("password", "")):
+            session.clear()          # evita fijación de sesión
+            session["usuario"] = usuario
+            return redirect(url_for("web.movimientos"))
+        flash("Usuario o contraseña incorrectos.", "error")
+    return render_template("login.html")
+
+
+@bp.post("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("web.login"))
 
 
 @bp.get("/")
@@ -26,27 +64,39 @@ def trabajadores():
             flash(str(e), "error")
         return redirect(url_for("web.trabajadores"))
 
-    return render_template("trabajadores.html",
-                           trabajadores=servicios.listar_trabajadores())
+    estados = estados_enrolamiento()
+    return render_template(
+        "trabajadores.html",
+        trabajadores=servicios.listar_trabajadores(),
+        estados={tid: ETIQUETAS_ESTADO[e] for tid, e in estados.items()},
+        pendientes=enrolamientos_pendientes(),
+        reporte_conteo=ultimo_reporte("CONTEO"),
+        reporte_lista=ultimo_reporte("LISTA"),
+    )
 
 
-@bp.route("/bovedas", methods=["GET", "POST"])
+@bp.post("/trabajadores/<int:trabajador_id>/enrolar")
+def enrolar(trabajador_id):
+    """Deja pendiente el alta. La tarjeta, la huella y el PIN se capturan en la puerta 6."""
+    try:
+        iniciar_enrolamiento(trabajador_id)
+        flash("Alta pendiente. Un administrador debe completarla en la puerta 6 en los próximos 15 minutos.", "ok")
+    except ErrorDeNegocio as e:
+        flash(str(e), "error")
+    return redirect(url_for("web.trabajadores"))
+
+
+@bp.get("/bovedas")
 def bovedas():
-    if request.method == "POST":
-        servicios.crear_boveda(
-            nombre=request.form["nombre"].strip(),
-            nivel_seguridad=int(request.form.get("nivel_seguridad", 1)),
-        )
-        flash("Bóveda creada.", "ok")
-        return redirect(url_for("web.bovedas"))
-
     return render_template("bovedas.html",
-                           bovedas=servicios.listar_bovedas(),
-                           trabajadores=servicios.listar_trabajadores())
+                           boveda=servicios.obtener_boveda(),
+                           trabajadores=servicios.listar_trabajadores(),
+                           ocupante=ocupante_boveda())
 
 
-@bp.post("/bovedas/<int:boveda_id>/acceso")
-def otorgar(boveda_id):
+@bp.post("/bovedas/acceso")
+def otorgar():
+    boveda_id = servicios.obtener_boveda()["id"]
     trabajador_id = int(request.form["trabajador_id"])
     try:
         if servicios.otorgar_acceso(boveda_id, trabajador_id):
@@ -59,8 +109,25 @@ def otorgar(boveda_id):
     return redirect(url_for("web.bovedas"))
 
 
-@bp.post("/bovedas/<int:boveda_id>/acceso/<int:trabajador_id>/revocar")
-def revocar(boveda_id, trabajador_id):
+@bp.post("/bovedas/bodo")
+def simular_bodo():
+    """Respaldo web del botón de Bodo: manda la misma solicitud que el ESP32 simulado.
+    El resultado (ABRIR o DENEGAR) queda en Eventos de puerta."""
+    try:
+        codigo = codigo_trabajador(int(request.form["trabajador_id"]))
+        if codigo is None:
+            raise ErrorDeNegocio("Trabajador no encontrado.")
+        publicar("boveda/puerta/solicitud",
+                 {"evento": "VERIFICACION_SIMULADA", "puerta": "bodo", "id": codigo})
+        flash("Solicitud enviada a Bodo (simulada). Revisa Eventos de puerta.", "ok")
+    except ErrorDeNegocio as e:
+        flash(str(e), "error")
+    return redirect(url_for("web.bovedas"))
+
+
+@bp.post("/bovedas/acceso/<int:trabajador_id>/revocar")
+def revocar(trabajador_id):
+    boveda_id = servicios.obtener_boveda()["id"]
     try:
         if servicios.revocar_acceso(boveda_id, trabajador_id):
             publicar(f"banco/boveda/{boveda_id}/acceso",
@@ -72,6 +139,11 @@ def revocar(boveda_id, trabajador_id):
     return redirect(url_for("web.bovedas"))
 
 
+@bp.get("/eventos")
+def eventos():
+    return render_template("eventos.html", eventos=listar_eventos_puerta())
+
+
 @bp.route("/movimientos", methods=["GET", "POST"])
 def movimientos():
     if request.method == "POST":
@@ -81,7 +153,7 @@ def movimientos():
                 tipo=request.form["tipo"],
                 monto=request.form["monto"],
                 trabajador_id=int(request.form["trabajador_id"]),
-                boveda_id=int(request.form["boveda_id"]) if request.form.get("boveda_id") else None,
+                cuenta_destino=request.form.get("cuenta_destino", "").strip() or None,
             )
             publicar(f"banco/movimientos/{mov['tipo']}", mov)
             flash("Movimiento registrado.", "ok")
@@ -93,6 +165,5 @@ def movimientos():
         "movimientos.html",
         movimientos=servicios.listar_movimientos(),
         trabajadores=servicios.listar_trabajadores(),
-        bovedas=servicios.listar_bovedas(),
         tipos=sorted(servicios.TIPOS_VALIDOS),
     )

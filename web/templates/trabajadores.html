@@ -13,12 +13,50 @@
 </div>
 
 <table>
-  <tr><th>ID</th><th>Nombre</th><th>Puesto</th><th>Correo</th><th>Activo</th></tr>
+  <tr><th>Código</th><th>Nombre</th><th>Puesto</th><th>Activo</th><th>Enrolamiento</th><th></th></tr>
   {% for t in trabajadores %}
   <tr>
-    <td>{{ t.id }}</td><td>{{ t.nombre }}</td><td>{{ t.puesto }}</td>
-    <td>{{ t.email }}</td><td>{{ "Sí" if t.activo else "No" }}</td>
+    <td>{{ t.codigo }}</td><td>{{ t.nombre }}</td><td>{{ t.puesto }}</td>
+    <td>{{ "Sí" if t.activo else "No" }}</td>
+    <td>{{ estados[t.id] }}</td>
+    <td>
+      {% if estados[t.id] != "Completo" %}
+      <form class="inline" method="post" action="{{ url_for('web.enrolar', trabajador_id=t.id) }}">
+        <button>Iniciar enrolamiento</button>
+      </form>
+      {% endif %}
+    </td>
   </tr>
   {% endfor %}
 </table>
+
+<div class="card">
+  <h3>Altas pendientes</h3>
+  <p>Un administrador completa cada alta en la puerta 6: tarjeta, huella y PIN del trabajador. Vence a los 15 minutos sin actividad.</p>
+  <table>
+    <tr><th>Código</th><th>Nombre</th><th>Falta</th><th>Vence</th></tr>
+    {% for p in pendientes %}
+    <tr><td>{{ p.codigo }}</td><td>{{ p.nombre }}</td><td>{{ p.estado }}</td><td>{{ p.vence }}</td></tr>
+    {% else %}
+    <tr><td colspan="4">No hay altas pendientes.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h3>Sensor de huellas (puerta 6)</h3>
+  <p>La web no puede pedir el conteo al sensor: el administrador lo hace en la puerta con su sesión. Aquí aparece el último resultado reportado.</p>
+  <p><strong>Huellas en el sensor:</strong>
+    {% if reporte_conteo %}{{ reporte_conteo.contenido.total }}
+      <small>(reportado {{ reporte_conteo.creado_en.strftime("%d/%m %H:%M") }} UTC)</small>
+    {% else %}sin reporte{% endif %}
+  </p>
+  {% if reporte_lista %}
+    <p><strong>Huérfanas</strong> (en el sensor, sin trabajador): {{ reporte_lista.contenido.huerfanas or "ninguna" }}<br>
+       <strong>Faltantes</strong> (asignadas, no están en el sensor): {{ reporte_lista.contenido.faltantes or "ninguna" }}<br>
+       <small>Reportado {{ reporte_lista.creado_en.strftime("%d/%m %H:%M") }} UTC</small></p>
+  {% else %}
+    <p>Sin lista reportada.</p>
+  {% endif %}
+</div>
 {% endblock %}

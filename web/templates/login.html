@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Banco · Ingreso</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #f4f6f8; color: #222; }
+    main { max-width: 360px; margin: 80px auto; background: #fff; padding: 24px; border-radius: 6px; }
+    input { width: 100%; box-sizing: border-box; padding: 8px; margin: 6px 0 14px; }
+    button { padding: 8px 14px; cursor: pointer; }
+    .error { background: #f8d7da; padding: 10px; border-radius: 4px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h2>Ingreso de administración</h2>
+    {% for categoria, mensaje in get_flashed_messages(with_categories=true) %}
+      <div class="{{ categoria }}">{{ mensaje }}</div>
+    {% endfor %}
+    <form method="post">
+      <label>Usuario</label>
+      <input name="usuario" autocomplete="username" required autofocus>
+      <label>Contraseña</label>
+      <input name="password" type="password" autocomplete="current-password" required>
+      <button>Entrar</button>
+    </form>
+  </main>
+</body>
+</html>

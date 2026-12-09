@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block titulo %}Eventos de puerta{% endblock %}
+{% block contenido %}
+<h2>Eventos de puerta</h2>
+<p>Últimos 200 intentos y salidas de todas las puertas, del más reciente al más antiguo.</p>
+<table>
+  <tr><th>Fecha (UTC)</th><th>Puerta</th><th>Trabajador</th><th>Tipo</th><th>Resultado</th><th>Motivo</th></tr>
+  {% for e in eventos %}
+  <tr>
+    <td>{{ e.fecha }}</td><td>{{ e.puerta }}</td><td>{{ e.trabajador }}</td>
+    <td>{{ e.tipo }}</td><td>{{ e.resultado }}</td><td>{{ e.motivo }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="6">Sin eventos todavía.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

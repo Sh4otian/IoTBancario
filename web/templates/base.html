@@ -24,6 +24,13 @@
     <a href="{{ url_for('web.movimientos') }}">Movimientos</a>
     <a href="{{ url_for('web.bovedas') }}">Bóvedas</a>
     <a href="{{ url_for('web.trabajadores') }}">Trabajadores</a>
+    <a href="{{ url_for('web.eventos') }}">Eventos</a>
+    {% if session.get('usuario') %}
+    <form class="inline" method="post" action="{{ url_for('web.logout') }}" style="float:right">
+      <span style="color:#fff; margin-right:12px">{{ session.get('usuario') }}</span>
+      <button>Salir</button>
+    </form>
+    {% endif %}
   </nav>
   <main>
     {% for categoria, mensaje in get_flashed_messages(with_categories=true) %}

@@ -5,7 +5,8 @@
 
 <div class="card">
   <form method="post">
-    <input name="cuenta" placeholder="Cuenta" required>
+    <input name="cuenta" placeholder="Cuenta origen" required>
+    <input name="cuenta_destino" placeholder="Cuenta destino (solo transferencias)">
     <select name="tipo">
       {% for tipo in tipos %}<option value="{{ tipo }}">{{ tipo }}</option>{% endfor %}
     </select>
@@ -13,21 +14,18 @@
     <select name="trabajador_id" required>
       {% for t in trabajadores %}<option value="{{ t.id }}">{{ t.nombre }}</option>{% endfor %}
     </select>
-    <select name="boveda_id">
-      <option value="">Sin bóveda</option>
-      {% for b in bovedas %}<option value="{{ b.id }}">{{ b.nombre }}</option>{% endfor %}
-    </select>
     <button>Registrar</button>
   </form>
 </div>
 
 <table>
-  <tr><th>ID</th><th>Fecha</th><th>Cuenta</th><th>Tipo</th><th>Monto</th><th>Trabajador</th><th>Bóveda</th></tr>
+  <tr><th>ID</th><th>Fecha</th><th>Cuenta</th><th>Destino</th><th>Tipo</th><th>Monto</th><th>Estado</th><th>Trabajador</th></tr>
   {% for m in movimientos %}
   <tr>
     <td>{{ m.id }}</td><td>{{ m.creado_en }}</td><td>{{ m.cuenta }}</td>
-    <td>{{ m.tipo }}</td><td>{{ "%.2f"|format(m.monto) }}</td>
-    <td>{{ m.trabajador_id }}</td><td>{{ m.boveda_id or "—" }}</td>
+    <td>{{ m.cuenta_destino or "—" }}</td>
+    <td>{{ m.tipo }}</td><td>{{ "%.2f"|format(m.monto) }}</td><td>{{ m.estado }}{% if m.motivo %} ({{ m.motivo }}){% endif %}</td>
+    <td>{{ m.trabajador_id }}</td>
   </tr>
   {% endfor %}
 </table>

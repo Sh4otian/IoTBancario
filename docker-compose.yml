@@ -21,7 +21,7 @@ services:
       - ./mosquitto/config:/mosquitto/config
       - mosquitto_data:/mosquitto/data
     ports:
-      - "1883:1883"   # MQTT (acceso desde la red)
+      - "1883:1883"   # MQTT (acceso desde la red; requiere usuario y contraseña)
 
   api:
     build: .
@@ -37,6 +37,21 @@ services:
         condition: service_healthy
       mosquitto:
         condition: service_started
+
+  worker:
+    build: .
+    command: python mqtt_worker.py
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      MQTT_HOST: mosquitto
+      MQTT_PORT: 1883
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    restart: unless-stopped
 
 volumes:
   pgdata:

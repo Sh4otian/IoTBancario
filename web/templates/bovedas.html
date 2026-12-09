@@ -1,28 +1,38 @@
 {% extends "base.html" %}
-{% block titulo %}Bóvedas{% endblock %}
+{% block titulo %}Bóveda{% endblock %}
 {% block contenido %}
-<h2>Bóvedas y accesos</h2>
+<h2>{{ boveda.nombre }} <small>(nivel {{ boveda.nivel_seguridad }})</small></h2>
 
 <div class="card">
-  <form method="post">
-    <input name="nombre" placeholder="Nombre de la bóveda" required>
-    <input name="nivel_seguridad" type="number" min="1" max="5" value="1">
-    <button>Crear bóveda</button>
+  <h3>Estado</h3>
+  {% if ocupante %}
+    <p><strong>Ocupada</strong> por {{ ocupante.nombre }} ({{ ocupante.codigo }}) desde {{ ocupante.desde }}.</p>
+  {% else %}
+    <p><strong>Disponible.</strong></p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h3>Simulación de Bodo <small>(no es reconocimiento facial)</small></h3>
+  <p>El operador elige quién intenta entrar. Sirve como respaldo si el botón del ESP32 no responde.</p>
+  <form method="post" action="{{ url_for('web.simular_bodo') }}">
+    <select name="trabajador_id">
+      {% for t in trabajadores %}<option value="{{ t.id }}">{{ t.nombre }}</option>{% endfor %}
+    </select>
+    <button>Simular entrada en Bodo</button>
   </form>
 </div>
 
-{% for b in bovedas %}
 <div class="card">
-  <h3>{{ b.nombre }} <small>(nivel {{ b.nivel_seguridad }})</small></h3>
-
+  <h3>Trabajadores con acceso</h3>
   <table>
     <tr><th>Trabajador</th><th>Puesto</th><th></th></tr>
-    {% for t in b.trabajadores %}
+    {% for t in boveda.trabajadores %}
     <tr>
       <td>{{ t.nombre }}</td><td>{{ t.puesto }}</td>
       <td>
         <form class="inline" method="post"
-              action="{{ url_for('web.revocar', boveda_id=b.id, trabajador_id=t.id) }}">
+              action="{{ url_for('web.revocar', trabajador_id=t.id) }}">
           <button>Revocar</button>
         </form>
       </td>
@@ -32,12 +42,11 @@
     {% endfor %}
   </table>
 
-  <form method="post" action="{{ url_for('web.otorgar', boveda_id=b.id) }}">
+  <form method="post" action="{{ url_for('web.otorgar') }}">
     <select name="trabajador_id">
       {% for t in trabajadores %}<option value="{{ t.id }}">{{ t.nombre }}</option>{% endfor %}
     </select>
     <button>Otorgar acceso</button>
   </form>
 </div>
-{% endfor %}
 {% endblock %}
